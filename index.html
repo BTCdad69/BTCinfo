@@ -75,7 +75,7 @@ summary{cursor:pointer;color:var(--ac)}
 
 <div class="card">
 <div class="bar"><span class="l" id="ctitle">Bitcoin · USD</span>
-<span><button id="b-usd" class="on">USD</button><button id="b-gold">GOLD</button></span></div>
+<span><button id="b-usd" class="on">USD</button><button id="b-gold">GOLD</button><button id="b-dxy">DXY</button></span></div>
 <div style="margin:0 0 6px"><button class="rb" data-r="1d" style="margin-left:0">1D</button><button class="rb" data-r="1w">1W</button><button class="rb" data-r="1m">1M</button><button class="rb" data-r="3m">3M</button><button class="rb" data-r="1y">1Y</button><button class="rb" data-r="5y">5Y</button><button class="rb on" data-r="all">ALL</button></div>
 <div id="usdctl" style="margin:0 0 6px"><button class="tg on" data-k="d50" style="color:#4aa3ff;margin-left:0">50D</button><button class="tg on" data-k="d200" style="color:#b07cff">200D</button><button class="tg on" data-k="w200" style="color:#2ecc71">200W</button><button class="tg on" data-k="pl" style="color:#e6e8ea">Power law</button><button class="tg on" data-k="bd" style="color:#8fa3b5">5–95% band</button></div>
 <canvas id="ch"></canvas>
@@ -111,7 +111,7 @@ summary{cursor:pointer;color:var(--ac)}
 <div class="key"><span style="color:#f7931a">━</span> price &nbsp;<span style="color:#e6e8ea">━</span> realized price (all holders) &nbsp;<span style="color:#ff6b9d">━</span> STH cost basis &nbsp;<span style="color:#4aa3ff">━</span> LTH cost basis</div>
 </div>
 <div class="note" id="ocn">Loading on-chain data…</div>
-<div class="note">Data: CoinGecko, mempool.space, blockchain.com, alternative.me, Coin Metrics, BGeometrics, GDELT, Hacker News. Zones and models are rules of thumb, not financial advice.</div>
+<div class="note">Data: CoinGecko, mempool.space, blockchain.com, alternative.me, Coin Metrics, BGeometrics, Frankfurter (ECB rates), GDELT, Hacker News. Zones and models are rules of thumb, not financial advice.</div>
 
 <div class="card news" style="margin-top:8px"><div class="bar"><span class="l">Latest news</span><span><button class="nt on" data-n="btc">Bitcoin</button><button class="nt" data-n="mac">Macro</button></span></div><div class="key" id="nsm" style="margin-bottom:4px;color:var(--tx)"></div><div id="news">loading…</div><div class="key" id="nst" style="margin-top:6px"></div></div>
 
@@ -210,7 +210,7 @@ async function loadNews(){
  NEWS.mac=merge([g2,h2],MAC_RE);NS.GDELT=NS.GDELT||g2!==null;NS['Hacker News']=NS['Hacker News']||h2!==null;renderNews()}
 document.querySelectorAll('.nt').forEach(b=>b.onclick=()=>{nTab=b.dataset.n;document.querySelectorAll('.nt').forEach(q=>q.className='nt'+(q===b?' on':''));renderNews()});
 const SHORT={'1d':1,'1w':7,'1m':30,'3m':90},DAYS={'1d':1,'1w':7,'1m':30,'3m':90,'1y':365,'5y':1825};
-const intra={},pend={},errs={},gd={},gpend={},gerr={},V={usd:null,gold:null},T={d50:1,d200:1,w200:1,pl:1,bd:1};
+const intra={},pend={},errs={},gd={},gpend={},gerr={},V={usd:null,gold:null,dxy:null},T={d50:1,d200:1,w200:1,pl:1,bd:1};
 const PL=44,PR=6,PT=6,PB=18,HINT='Pinch to zoom · drag to pan · double-tap to reset';
 const CG='https://api.coingecko.com/api/v3/coins/';
 async function loadIntra(r){if(intra[r]||pend[r])return;pend[r]=1;
@@ -227,13 +227,27 @@ async function loadGold(r){if(gd[r]||gpend[r])return;gpend[r]=1;
   if(out.length<2)throw 0;gd[r]=out;
  }catch(e){gerr[r]=1}
  gpend[r]=0;draw()}
+let DX=null,DXN=0;const dd={},dpend={},derr={};
+async function dxLoad(){if(DX)return DX;
+ const d=await j('https://api.frankfurter.dev/v1/2010-07-17..?base=USD&symbols=EUR,JPY,GBP,CAD,SEK,CHF');
+ const o=Object.keys(d.rates).sort().map(k=>{const q=d.rates[k];return[Date.parse(k+'T00:00:00Z'),50.14348112*Math.pow(q.EUR,.576)*Math.pow(q.JPY,.136)*Math.pow(q.GBP,.119)*Math.pow(q.CAD,.091)*Math.pow(q.SEK,.042)*Math.pow(q.CHF,.036)]}).filter(p=>isFinite(p[1]));
+ if(o.length<50)throw 0;return DX=o}
+async function loadDxy(r){if(dd[r]||dpend[r])return;dpend[r]=1;
+ try{const dx=await dxLoad(),now=Date.now();let bt;
+  if(SHORT[r])bt=intra[r]||(intra[r]=(await j(CG+'bitcoin/market_chart?vs_currency=usd&days='+SHORT[r])).prices);
+  else{await histP;if(!hist.length)throw 0;bt=r==='all'?hist:hist.filter(p=>p[0]>=now-DAYS[r]*D)}
+  const out=[];let k=0;
+  for(const p of bt){while(k+1<dx.length&&dx[k+1][0]<=p[0])k++;if(dx[k][0]<=p[0]&&p[0]-dx[k][0]<10*D)out.push([p[0],p[1]/dx[k][1]])}
+  if(out.length<2)throw 0;dd[r]=out;DXN=dx[dx.length-1][1];
+ }catch(e){derr[r]=1}
+ dpend[r]=0;draw()}
 function series(){
- if(mode==='gold'){const p=gd[range];return p?{pts:p,e0:p[0][0],e1:p[p.length-1][0]}:null}
+ if(mode!=='usd'){const p=(mode==='gold'?gd:dd)[range];return p?{pts:p,e0:p[0][0],e1:p[p.length-1][0]}:null}
  if(SHORT[range]){const p=intra[range];return p?{pts:p,e0:p[0][0],e1:Date.now()}:null}
  if(!hist.length)return null;
  return{pts:price?hist.concat([[Date.now(),price]]):hist,e0:hist[0][0],e1:Date.now()+730*D}}
 function defView(s){const n=Date.now();
- if(mode==='gold')return[range==='all'?s.e0:Math.max(s.e0,s.e1-DAYS[range]*D),s.e1];
+ if(mode!=='usd')return[range==='all'?s.e0:Math.max(s.e0,s.e1-DAYS[range]*D),s.e1];
  if(SHORT[range])return[n-SHORT[range]*D,n];
  if(range==='1y')return[n-365*D,n];
  return[range==='all'?s.e0:n-1825*D,n+730*D]}
@@ -241,8 +255,8 @@ function draw(){
  const c=$('ch'),dpr=window.devicePixelRatio||1,W=c.clientWidth,H=c.clientHeight;
  c.width=W*dpr;c.height=H*dpr;const x=c.getContext('2d');x.scale(dpr,dpr);x.clearRect(0,0,W,H);
  const key=$('key'),s=series(),um=mode==='usd';if(!um)$('mav').innerHTML='';
- if(!s){const e=um?errs[range]:gerr[range];
-  key.textContent=e?(!um&&(range==='5y'||range==='all')?'Gold history past 1 year isn’t available on the free feed.':'Unavailable (rate limit?). Try again shortly.'):'Loading…';return}
+ if(!s){const e=um?errs[range]:mode==='gold'?gerr[range]:derr[range];
+  key.textContent=e?(mode==='gold'&&(range==='5y'||range==='all')?'Gold history past 1 year isn’t available on the free feed.':'Unavailable (rate limit?). Try again shortly.'):'Loading…';return}
  if(!V[mode])V[mode]=defView(s);
  const[t0,t1]=V[mode],now=Date.now(),sp=t1-t0,pw=W-PL-PR,ph=H-PT-PB,X=t=>PL+(t-t0)/sp*pw;
  const vis=s.pts.filter(p=>p[0]>=t0&&p[0]<=t1);if(!vis.length)return;
@@ -270,14 +284,14 @@ function draw(){
   if(T.pl)fn(pl,'#e6e8ea',1.2,[6,4]);
   if(ma)[['d50','m50','#4aa3ff'],['d200','m200','#b07cff'],['w200','w200','#2ecc71']].forEach(([k,m,col])=>{if(T[k])ln(win(ma[m]),col,1.4)});
  }
- ln(win(s.pts),um?'#f7931a':'#d4af37',1.6);
+ ln(win(s.pts),um?'#f7931a':mode==='gold'?'#d4af37':'#7fd1ff',1.6);
  x.restore();
  if(um&&now>t0&&now<t1&&t1-now>2*D){x.strokeStyle='#8a94a0';x.setLineDash([2,3]);x.beginPath();x.moveTo(X(now),PT);x.lineTo(X(now),PT+ph);x.stroke();x.setLineDash([])}
  if(um){const at=q=>{for(let i=q.length-1;i>=0;i--)if(q[i][0]<=t1)return q[i][1];return null},parts=[];
   if(ma)[['d50','m50','#4aa3ff','50D'],['d200','m200','#b07cff','200D'],['w200','w200','#2ecc71','200W']].forEach(([k,m,col,l])=>{if(T[k]){const v=at(ma[m]);if(v!=null)parts.push('<span style="color:'+col+'">'+l+' '+fu(v)+'</span>')}});
   if(T.pl)parts.push('<span style="color:#e6e8ea">Power law '+fu(pl(Math.min(t1,now)))+'</span>');
   $('mav').innerHTML=parts.join(' &nbsp;·&nbsp; ')}else $('mav').innerHTML='';
- key.textContent=HINT+(um?'':' · gold oz per BTC: '+s.pts[s.pts.length-1][1].toFixed(1)+' (via PAXG)');
+ key.textContent=HINT+(um?'':mode==='gold'?' · gold oz per BTC: '+s.pts[s.pts.length-1][1].toFixed(1)+' (via PAXG)':' · BTC ÷ DXY: '+s.pts[s.pts.length-1][1].toFixed(0)+(DXN?' · DXY '+DXN.toFixed(1):'')+' (from ECB rates)');
 }
 const cv=$('ch'),ptr=new Map();let ld=0,mv=0,lt=0;
 function setV(t0,t1){const s=series();if(!s)return;const mn=SHORT[range]?18e5:3*D,sp=Math.min(Math.max(t1-t0,mn),s.e1-s.e0);t0=Math.min(Math.max(t0,s.e0),s.e1-sp);V[mode]=[t0,t0+sp];draw()}
@@ -291,17 +305,18 @@ const up=e=>{if(!ptr.has(e.pointerId))return;ptr.delete(e.pointerId);
  if(ptr.size===0&&e.type==='pointerup'&&mv<6){const n=Date.now();if(n-lt<320){V[mode]=null;draw();lt=0}else lt=n}};
 ['pointerup','pointercancel','pointerleave'].forEach(t=>cv.addEventListener(t,up));
 cv.addEventListener('wheel',e=>{e.preventDefault();zoom(e.clientX,e.deltaY>0?1.15:1/1.15)},{passive:false});
-function fetchFor(){if(mode==='gold')loadGold(range);else if(SHORT[range])loadIntra(range)}
+function fetchFor(){if(mode==='gold')loadGold(range);else if(mode==='dxy')loadDxy(range);else if(SHORT[range])loadIntra(range)}
 document.querySelectorAll('.rb').forEach(b=>b.onclick=()=>{range=b.dataset.r;
  document.querySelectorAll('.rb').forEach(q=>q.className='rb'+(q===b?' on':''));
- V.usd=V.gold=null;delete errs[range];delete gerr[range];fetchFor();draw()});
+ V.usd=V.gold=V.dxy=null;delete errs[range];delete gerr[range];delete derr[range];fetchFor();draw()});
 document.querySelectorAll('.tg').forEach(b=>b.onclick=()=>{const k=b.dataset.k;T[k]=T[k]?0:1;b.className='tg'+(T[k]?' on':'');draw()});
-function setMode(m){mode=m;$('b-usd').className=m==='usd'?'on':'';$('b-gold').className=m==='gold'?'on':'';
- $('usdctl').style.display=m==='usd'?'':'none';$('ctitle').textContent=m==='usd'?'Bitcoin · USD':'Bitcoin priced in gold';
- document.querySelectorAll('.rb').forEach(b=>{b.style.display=m==='gold'&&(b.dataset.r==='5y'||b.dataset.r==='all')?'none':''});
- if(m==='gold'&&(range==='5y'||range==='all')){range='1y';V.usd=V.gold=null;document.querySelectorAll('.rb').forEach(q=>q.className='rb'+(q.dataset.r===range?' on':''))}
+function setMode(m){mode=m;['usd','gold','dxy'].forEach(q=>$('b-'+q).className=m===q?'on':'');
+ $('usdctl').style.display=m==='usd'?'':'none';$('ctitle').textContent={usd:'Bitcoin · USD',gold:'Bitcoin priced in gold',dxy:'Bitcoin vs US dollar index (DXY)'}[m];
+ const hid=r=>(m==='gold'&&(r==='5y'||r==='all'))||(m==='dxy'&&r==='1d');
+ document.querySelectorAll('.rb').forEach(b=>{b.style.display=hid(b.dataset.r)?'none':''});
+ if(hid(range)){range=m==='dxy'?'1w':'1y';V.usd=V.gold=V.dxy=null;document.querySelectorAll('.rb').forEach(q=>q.className='rb'+(q.dataset.r===range?' on':''))}
  fetchFor();draw()}
-$('b-usd').onclick=()=>setMode('usd');$('b-gold').onclick=()=>setMode('gold');
+$('b-usd').onclick=()=>setMode('usd');$('b-gold').onclick=()=>setMode('gold');$('b-dxy').onclick=()=>setMode('dxy');
 addEventListener('resize',draw);
 
 const BAND={lo:.4,hi:2.5},PCT={},T12=Date.UTC(2012,0,1);
