@@ -48,6 +48,7 @@ summary{cursor:pointer;color:var(--ac)}
 .note{color:var(--mut);font-size:11px;margin-top:14px}
 </style></head><body>
 <header><h1>₿ TERMINAL</h1><span id="upd">loading…</span></header>
+<div id="err" class="card" style="display:none;color:#ff9f43;margin-bottom:8px"></div>
 
 <div class="card"><div class="l">Bitcoin · USD</div>
 <div class="price" id="px">—</div><div id="chg" class="l">—</div></div>
@@ -123,7 +124,7 @@ const pl=t=>Math.pow(10,-17.0161223+5.8451542*Math.log10(days(t)));
 const $=id=>document.getElementById(id);
 const usd=n=>'$'+n.toLocaleString('en-US',{maximumFractionDigits:n<100?2:0});
 const big=n=>n>=1e12?'$'+(n/1e12).toFixed(2)+'T':'$'+(n/1e9).toFixed(0)+'B';
-const j=async u=>{const r=await fetch(u);if(!r.ok)throw 0;return r.json()};
+const j=async u=>{const r=await fetch(u,{signal:AbortSignal.timeout?AbortSignal.timeout(20000):undefined});if(!r.ok)throw 0;return r.json()};
 let hist=[],range='all',price=null,ma=null,mode='usd',histP=null;
 
 async function loadPrice(){
@@ -158,12 +159,23 @@ async function loadNet(){loadHalving();loadPool();
   try{const f=await j('https://mempool.space/api/v1/fees/recommended');$('fee1').textContent=f.fastestFee;$('fee2').textContent=f.hourFee}catch(e){}
   try{const f=(await j('https://api.alternative.me/fng/')).data[0];$('fg').textContent=f.value+' · '+f.value_classification}catch(e){}
 }
+const HK='btc:hist';
+const HSRC=[
+ async()=>(await j('https://api.blockchain.info/charts/market-price?timespan=all&format=json&cors=true&sampled=false')).values.map(p=>[p.x*1000,p.y]),
+ async()=>(await j('https://community-api.coinmetrics.io/v4/timeseries/asset-metrics?assets=btc&metrics=PriceUSD&frequency=1d&start_time=2010-07-18&page_size=10000')).data.map(d=>[Date.parse(d.time),+d.PriceUSD])];
+function showErr(m){const el=$('err');el.textContent=m?'⚠ '+m:'';el.style.display=m?'block':'none'}
+function useHist(a){hist=a;for(const f of[calcMA,draw,renderOC,ocChart])try{f()}catch(e){showErr(f.name+' error: '+e.message)}}
 async function loadHist(){
-  try{
-    const d=await j('https://api.blockchain.info/charts/market-price?timespan=all&format=json&cors=true&sampled=false');
-    hist=d.values.filter(p=>p.y>0).map(p=>[p.x*1000,p.y]);calcMA();draw();renderOC();ocChart();
-  }catch(e){}
-}
+ for(const src of HSRC){try{
+   const a=(await src()).filter(p=>isFinite(p[0])&&p[1]>0);if(a.length<2000)throw 0;
+   showErr('');useHist(a);
+   try{localStorage.setItem(HK,JSON.stringify(a.map(p=>[p[0]/1000,+p[1].toPrecision(6)])))}catch(e){}
+   return}catch(e){}}
+ let c=null;try{c=JSON.parse(localStorage.getItem(HK))}catch(e){}
+ if(c&&c.length){useHist(c.map(p=>[p[0]*1000,p[1]]));showErr('Price history feeds are unreachable. Showing saved history; retrying in 1 minute.')}
+ else showErr('Price history feeds are unreachable, so charts and signals can’t load. Retrying in 1 minute.');
+ setTimeout(loadHist,60000)}
+addEventListener('error',e=>showErr('Script error: '+e.message+' (line '+e.lineno+')'));
 const NEWS={btc:null,mac:null},NS={};let nTab='btc';
 const BTC_RE=/bitcoin|btc|crypto|satoshi|blockchain|stablecoin|halving|saylor|coinbase|binance|spot etf/i;
 const MAC_RE=/federal reserve|\bfed\b|fomc|powell|interest rate|rate cut|rate hike|inflation|\bcpi\b|jobs report|unemployment|payroll|treasury|yield|tariff|recession|\bgdp\b|central bank|\becb\b|bank of japan|dollar|debt ceiling|trade war|sanction|shutdown/i;
